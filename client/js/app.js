@@ -95,5 +95,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Check URL hash or show home by default
   screenManager.showScreen('home');
 
+  // Verify HttpOnly cookie session & CSRF token with backend on startup
+  apiClient.restoreSession().then(() => {
+    eventBus.emit('auth:session_updated');
+  });
+
   console.log('[PuzzleQuest] System successfully bootstrapped with Event-Driven Architecture.');
 });

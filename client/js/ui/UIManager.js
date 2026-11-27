@@ -1737,9 +1737,10 @@ class UIManager {
           <span class="user-badge-name">🛡️ ${user?.username || 'Adventurer'}</span>
           <button id="btn-quick-logout" class="btn btn-ghost btn-xs">Logout</button>
         `;
-        document.getElementById('btn-quick-logout')?.addEventListener('click', () => {
-          this.apiClient.clearSession();
+        document.getElementById('btn-quick-logout')?.addEventListener('click', async () => {
+          await this.apiClient.logout();
           updateHeaderBadge();
+          this.initProgress();
           this.screenManager.showToast('Logged out successfully.', 'info', 2500);
           this.screenManager.showScreen('home');
         });
@@ -1801,14 +1802,21 @@ class UIManager {
     }
 
     if (logoutBtn) {
-      logoutBtn.addEventListener('click', () => {
-        this.apiClient.clearSession();
+      logoutBtn.addEventListener('click', async () => {
+        await this.apiClient.logout();
         updateHeaderBadge();
         this.initProgress();
         this.screenManager.showToast('Logged out successfully.', 'info', 2500);
         this.screenManager.showScreen('home');
       });
     }
+
+    this.eventBus?.on('auth:session_updated', () => {
+      updateHeaderBadge();
+      if (this.apiClient.isAuthenticated()) {
+        this.syncProgressFromCloud();
+      }
+    });
   }
 }
 

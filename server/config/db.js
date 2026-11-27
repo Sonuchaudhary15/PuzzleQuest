@@ -77,22 +77,29 @@ class InMemoryDbStore {
 
 const memoryStore = new InMemoryDbStore();
 let isUsingMemoryStore = false;
+let dbReadyPromise = null;
 
 async function connectDB() {
-  const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/puzzlequest';
+  if (dbReadyPromise) return dbReadyPromise;
 
-  try {
-    // Attempt Mongoose connection with short timeout so it doesn't block startup
-    await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 2000
-    });
-    console.log('[Database] Connected successfully to MongoDB via Mongoose:', uri);
-    isUsingMemoryStore = false;
-  } catch (err) {
-    console.warn(`[Database Notice] MongoDB server is not reachable at ${uri}.`);
-    console.log('[Database] Activated built-in Resilient In-Memory Engine for zero-config testing & demonstration.');
-    isUsingMemoryStore = true;
-  }
+  dbReadyPromise = (async () => {
+    const uri = process.env.MONGODB_URI || 'mongodb://localhost:27017/puzzlequest';
+
+    try {
+      // Attempt Mongoose connection with short timeout so it doesn't block startup
+      await mongoose.connect(uri, {
+        serverSelectionTimeoutMS: 2000
+      });
+      console.log('[Database] Connected successfully to MongoDB via Mongoose:', uri);
+      isUsingMemoryStore = false;
+    } catch (err) {
+      console.warn(`[Database Notice] MongoDB server is not reachable at ${uri}.`);
+      console.log('[Database] Activated built-in Resilient In-Memory Engine for zero-config testing & demonstration.');
+      isUsingMemoryStore = true;
+    }
+  })();
+
+  return dbReadyPromise;
 }
 
 module.exports = {

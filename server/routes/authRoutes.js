@@ -1,10 +1,13 @@
 /**
  * authRoutes.js - Authentication & Player Identity Endpoints
- * 
+ *
  * Endpoints:
- * - POST /api/auth/register : Register new player with hashed password
- * - POST /api/auth/login    : Authenticate and issue JWT token
- * - GET  /api/auth/me       : Retrieve authenticated profile, stats, and inventory
+ * - GET  /api/auth/csrf-token : Issue CSRF double-submit cookie & token
+ * - POST /api/auth/register   : Register new player with strong password & bcrypt
+ * - POST /api/auth/login      : Authenticate (rate-limited) & set HttpOnly JWT cookies
+ * - POST /api/auth/refresh    : Rotate refresh token and issue fresh access token
+ * - POST /api/auth/logout     : Revoke tokens and clear auth cookies
+ * - GET  /api/auth/me         : Retrieve authenticated profile, stats, and inventory
  */
 const express = require('express');
 const bcrypt = require('bcryptjs');
@@ -12,22 +15,51 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const RelicInventory = require('../models/RelicInventory');
 const LevelProgress = require('../models/LevelProgress');
-const { authMiddleware } = require('../middleware/auth');
+const { authMiddleware, ACCESS_COOKIE_NAME, extractAccessToken } = require('../middleware/auth');
+const { isSecureCookie, setCsrfCookie, CSRF_COOKIE_NAME } = require('../middleware/csrf');
+const { loginLimiter } = require('../middleware/rateLimiter');
+const { getJwtSecret, getRefreshSecret } = require('../config/jwt');
+const { validatePasswordStrength } = require('../utils/passwordValidator');
+const tokenService = require('../services/tokenService');
 const { memoryStore, isUsingMemoryStore } = require('../config/db');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'puzzlequest_dev_secret_key_change_in_production_9988';
+const REFRESH_COOKIE_NAME = 'pq_refresh_token';
+
+function setAuthCookies(req, res, accessToken, refreshToken) {
+  const secure = isSecureCookie(req);
+
+  res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure,
+    path: '/',
+    maxAge: 15 * 60 * 1000 // 15 minutes
+  });
+
+  res.cookie(REFRESH_COOKIE_NAME, refreshToken, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure,
+    path: '/api/auth',
+    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+  });
+}
+
+function clearAuthCookies(req, res) {
+  const secure = isSecureCookie(req);
+  res.clearCookie(ACCESS_COOKIE_NAME, { httpOnly: true, sameSite: 'strict', secure, path: '/' });
+  res.clearCookie(REFRESH_COOKIE_NAME, { httpOnly: true, sameSite: 'strict', secure, path: '/api/auth' });
+  res.clearCookie(CSRF_COOKIE_NAME, { httpOnly: false, sameSite: 'strict', secure, path: '/' });
+}
 
 /**
- * Generate JWT Token helper
+ * GET /api/auth/csrf-token
  */
-function generateToken(user) {
-  return jwt.sign(
-    { userId: user._id.toString(), username: user.username },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-}
+router.get('/csrf-token', (req, res) => {
+  const csrfToken = setCsrfCookie(req, res);
+  return res.json({ csrfToken });
+});
 
 /**
  * POST /api/auth/register
@@ -49,8 +81,9 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ error: 'Username can only contain letters, numbers, and underscores.' });
     }
 
-    if (password.length < 6 || password.length > 64) {
-      return res.status(400).json({ error: 'Password must be between 6 and 64 characters.' });
+    const pwCheck = validatePasswordStrength(password, trimmedUsername);
+    if (!pwCheck.valid) {
+      return res.status(400).json({ error: pwCheck.error });
     }
 
     const cleanUsername = trimmedUsername.toLowerCase();
@@ -77,11 +110,13 @@ router.post('/register', async (req, res) => {
       };
 
       await memoryStore.saveUser(newUser);
-      const token = generateToken(newUser);
+      const { accessToken, refreshToken } = tokenService.issueTokenPair(newUser);
+      setAuthCookies(req, res, accessToken, refreshToken);
+      const csrfToken = setCsrfCookie(req, res);
 
       return res.status(201).json({
         message: 'Adventurer identity successfully created!',
-        token,
+        csrfToken,
         user: {
           id: newUser._id,
           username: newUser.username,
@@ -104,7 +139,7 @@ router.post('/register', async (req, res) => {
     const user = new User({
       username: cleanUsername,
       password: hashedPassword,
-      adventurerTitle: adventurerTitle || 'Crystal Seeker',
+      adventurerTitle: cleanTitle || 'Crystal Seeker',
       relicFragments: 50
     });
 
@@ -120,11 +155,13 @@ router.post('/register', async (req, res) => {
     });
     await inventory.save();
 
-    const token = generateToken(user);
+    const { accessToken, refreshToken } = tokenService.issueTokenPair(user);
+    setAuthCookies(req, res, accessToken, refreshToken);
+    const csrfToken = setCsrfCookie(req, res);
 
     return res.status(201).json({
       message: 'Adventurer identity successfully created!',
-      token,
+      csrfToken,
       user: {
         id: user._id,
         username: user.username,
@@ -136,15 +173,15 @@ router.post('/register', async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('[Register Error]', err);
+    console.error('[Register Error]', err.message);
     return res.status(500).json({ error: 'Server error during registration.' });
   }
 });
 
 /**
- * POST /api/auth/login
+ * POST /api/auth/login (Protected by brute-force rate limiter)
  */
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { username, password } = req.body;
 
@@ -170,11 +207,13 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid username or password.' });
     }
 
-    const token = generateToken(user);
+    const { accessToken, refreshToken } = tokenService.issueTokenPair(user);
+    setAuthCookies(req, res, accessToken, refreshToken);
+    const csrfToken = setCsrfCookie(req, res);
 
     return res.json({
       message: 'Login successful!',
-      token,
+      csrfToken,
       user: {
         id: user._id,
         username: user.username,
@@ -186,9 +225,69 @@ router.post('/login', async (req, res) => {
       }
     });
   } catch (err) {
-    console.error('[Login Error]', err);
+    console.error('[Login Error]', err.message);
     return res.status(500).json({ error: 'Server error during login.' });
   }
+});
+
+/**
+ * POST /api/auth/refresh
+ * Rotates HttpOnly refresh token and issues fresh short-lived access token
+ */
+router.post('/refresh', (req, res) => {
+  const refreshToken = req.cookies ? req.cookies[REFRESH_COOKIE_NAME] : null;
+  if (!refreshToken) {
+    return res.status(401).json({
+      error: 'Missing refresh token. Please sign in again.',
+      code: 'REFRESH_TOKEN_MISSING'
+    });
+  }
+
+  try {
+    const { accessToken, refreshToken: nextRefreshToken } = tokenService.rotateRefreshToken(refreshToken);
+    setAuthCookies(req, res, accessToken, nextRefreshToken);
+    const csrfToken = setCsrfCookie(req, res);
+    return res.json({ message: 'Session refreshed.', csrfToken });
+  } catch (err) {
+    clearAuthCookies(req, res);
+    return res.status(401).json({
+      error: 'Invalid or expired refresh token. Please sign in again.',
+      code: 'REFRESH_TOKEN_INVALID'
+    });
+  }
+});
+
+/**
+ * POST /api/auth/logout
+ * Revokes current access & refresh tokens and clears cookies
+ */
+router.post('/logout', (req, res) => {
+  const accessToken = extractAccessToken(req);
+  if (accessToken) {
+    try {
+      const decoded = jwt.verify(accessToken, getJwtSecret(), { ignoreExpiration: true });
+      if (decoded.jti) {
+        tokenService.revokeAccessToken(decoded.jti, decoded.exp);
+      }
+    } catch (err) {
+      // Ignore malformed token during logout cleanup
+    }
+  }
+
+  const refreshToken = req.cookies ? req.cookies[REFRESH_COOKIE_NAME] : null;
+  if (refreshToken) {
+    try {
+      const decodedRefresh = jwt.verify(refreshToken, getRefreshSecret(), { ignoreExpiration: true });
+      if (decodedRefresh.jti) {
+        tokenService.revokeRefreshToken(decodedRefresh.jti);
+      }
+    } catch (err) {
+      // Ignore malformed refresh token during logout cleanup
+    }
+  }
+
+  clearAuthCookies(req, res);
+  return res.json({ message: 'Logged out successfully.' });
 });
 
 /**
@@ -238,7 +337,7 @@ const profileHandler = async (req, res) => {
       progress
     });
   } catch (err) {
-    console.error('[Profile Fetch Error]', err);
+    console.error('[Profile Fetch Error]', err.message);
     return res.status(500).json({ error: 'Server error fetching player profile.' });
   }
 };
