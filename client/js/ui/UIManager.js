@@ -1713,6 +1713,27 @@ class UIManager {
     const loginForm = document.getElementById('login-form');
     const registerForm = document.getElementById('register-form');
     const logoutBtn = document.getElementById('btn-logout');
+    const loginPanel = document.getElementById('auth-panel-login');
+    const registerPanel = document.getElementById('auth-panel-register');
+    const btnShowRegister = document.getElementById('btn-show-register');
+    const btnShowLogin = document.getElementById('btn-show-login');
+
+    const showLoginPanel = () => {
+      if (loginPanel) loginPanel.style.display = 'block';
+      if (registerPanel) registerPanel.style.display = 'none';
+      const regErr = document.getElementById('register-error');
+      if (regErr) regErr.style.display = 'none';
+    };
+
+    const showRegisterPanel = () => {
+      if (loginPanel) loginPanel.style.display = 'none';
+      if (registerPanel) registerPanel.style.display = 'block';
+      const loginErr = document.getElementById('login-error');
+      if (loginErr) loginErr.style.display = 'none';
+    };
+
+    btnShowRegister?.addEventListener('click', showRegisterPanel);
+    btnShowLogin?.addEventListener('click', showLoginPanel);
 
     const updateHeaderBadge = () => {
       const isAuthed = this.apiClient.isAuthenticated();
@@ -1749,6 +1770,7 @@ class UIManager {
           <button class="btn btn-outline btn-xs" data-nav-target="auth">Sign In / Register</button>
         `;
         this.userStatusBadge.querySelector('button')?.addEventListener('click', () => {
+          showLoginPanel();
           this.screenManager.showScreen('auth');
         });
       }
@@ -1767,6 +1789,7 @@ class UIManager {
         const res = await this.apiClient.login(username, password);
         if (res.success) {
           updateHeaderBadge();
+          showLoginPanel();
           await this.syncProgressFromCloud();
           this.gameEngine.startLevel(this.getResumeLevel());
           this.screenManager.showScreen('map');
@@ -1790,6 +1813,7 @@ class UIManager {
         const res = await this.apiClient.register(username, password, adventurerTitle);
         if (res.success) {
           updateHeaderBadge();
+          showLoginPanel();
           await this.syncProgressFromCloud();
           this.gameEngine.startLevel(this.getResumeLevel());
           this.screenManager.showScreen('map');

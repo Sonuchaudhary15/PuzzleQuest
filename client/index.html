@@ -98,8 +98,8 @@
     <!-- 2. SCREEN: AUTHENTICATION -->
     <section id="screen-auth" class="screen-view">
       <div class="auth-container">
-        <!-- Sign In -->
-        <div class="auth-card">
+        <!-- Sign In (shown by default) -->
+        <div id="auth-panel-login" class="auth-card">
           <h2 class="brand-title">Adventurer Sign In</h2>
           <p class="text-secondary">Enter your credentials to load your saved progress and leaderboard score.</p>
           <div id="login-error" class="alert alert-danger" style="display: none;"></div>
@@ -114,10 +114,14 @@
             </div>
             <button type="submit" class="btn btn-primary">Sign In</button>
           </form>
+          <p class="auth-switch-text">
+            Don't have an account?
+            <button type="button" class="btn-link" id="btn-show-register">Click here</button>
+          </p>
         </div>
 
-        <!-- Register -->
-        <div class="auth-card">
+        <!-- Register (hidden until toggled) -->
+        <div id="auth-panel-register" class="auth-card" style="display: none;">
           <h2 class="brand-title">Create Virtual Identity</h2>
           <p class="text-secondary">Register a new profile to participate in global rankings.</p>
           <div id="register-error" class="alert alert-danger" style="display: none;"></div>
@@ -141,6 +145,10 @@
             </div>
             <button type="submit" class="btn btn-gold">Create Account</button>
           </form>
+          <p class="auth-switch-text">
+            Already have an account?
+            <button type="button" class="btn-link" id="btn-show-login">Sign In</button>
+          </p>
         </div>
       </div>
     </section>
