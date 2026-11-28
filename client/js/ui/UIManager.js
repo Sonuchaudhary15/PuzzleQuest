@@ -1805,12 +1805,20 @@ class UIManager {
       registerForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const username = document.getElementById('reg-username').value.trim();
+        const email = document.getElementById('reg-email').value.trim();
         const password = document.getElementById('reg-password').value;
+        const confirmPassword = document.getElementById('reg-confirm-password').value;
         const adventurerTitle = document.getElementById('reg-title').value;
         const errEl = document.getElementById('register-error');
         errEl.style.display = 'none';
 
-        const res = await this.apiClient.register(username, password, adventurerTitle);
+        if (password !== confirmPassword) {
+          errEl.textContent = 'Passwords do not match.';
+          errEl.style.display = 'block';
+          return;
+        }
+
+        const res = await this.apiClient.register(username, email, password, confirmPassword, adventurerTitle);
         if (res.success) {
           updateHeaderBadge();
           showLoginPanel();

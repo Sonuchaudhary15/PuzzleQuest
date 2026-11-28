@@ -16,6 +16,13 @@ const userSchema = new mongoose.Schema({
     minlength: [3, 'Username must be at least 3 characters'],
     maxlength: [24, 'Username cannot exceed 24 characters']
   },
+  email: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    unique: true,
+    sparse: true
+  },
   password: {
     type: String,
     required: [true, 'Password is required'],

@@ -187,11 +187,11 @@ class ApiClient {
   /**
    * User Registration
    */
-  async register(username, password, adventurerTitle) {
+  async register(username, email, password, confirmPassword, adventurerTitle) {
     try {
       const res = await this._request('/api/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ username, password, adventurerTitle })
+        body: JSON.stringify({ username, email, password, confirmPassword, adventurerTitle })
       }, false);
       const data = await this._safeJson(res);
       if (!res.ok) throw new Error(data.error || 'Registration failed');

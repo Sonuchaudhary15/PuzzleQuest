@@ -25,6 +25,14 @@ class InMemoryDbStore {
     return null;
   }
 
+  async findUserByEmail(email) {
+    const target = email.toLowerCase();
+    for (const u of this.users.values()) {
+      if (u.email && u.email.toLowerCase() === target) return u;
+    }
+    return null;
+  }
+
   async findUserById(id) {
     return this.users.get(id) || null;
   }

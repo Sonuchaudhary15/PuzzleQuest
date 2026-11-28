@@ -66,10 +66,10 @@ router.get('/csrf-token', (req, res) => {
  */
 router.post('/register', async (req, res) => {
   try {
-    const { username, password, adventurerTitle } = req.body;
+    const { username, email, password, confirmPassword, adventurerTitle } = req.body;
 
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required.' });
+    if (!username || !email || !password || !confirmPassword) {
+      return res.status(400).json({ error: 'Username, email, password, and confirm password are required.' });
     }
 
     const trimmedUsername = username.trim();
@@ -79,6 +79,15 @@ router.post('/register', async (req, res) => {
 
     if (!/^[a-zA-Z0-9_]+$/.test(trimmedUsername)) {
       return res.status(400).json({ error: 'Username can only contain letters, numbers, and underscores.' });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    if (password !== confirmPassword) {
+      return res.status(400).json({ error: 'Passwords do not match.' });
     }
 
     const pwCheck = validatePasswordStrength(password, trimmedUsername);
@@ -95,11 +104,16 @@ router.post('/register', async (req, res) => {
       if (existing) {
         return res.status(409).json({ error: 'Username is already taken by another adventurer.' });
       }
+      const existingEmail = await memoryStore.findUserByEmail(cleanEmail);
+      if (existingEmail) {
+        return res.status(409).json({ error: 'An account with this email already exists.' });
+      }
 
       const hashedPassword = await bcrypt.hash(password, 10);
       const newUser = {
         _id: `mem_user_${Date.now()}`,
         username: cleanUsername,
+        email: cleanEmail,
         password: hashedPassword,
         adventurerTitle: cleanTitle,
         totalScore: 0,
@@ -120,6 +134,7 @@ router.post('/register', async (req, res) => {
         user: {
           id: newUser._id,
           username: newUser.username,
+          email: newUser.email,
           adventurerTitle: newUser.adventurerTitle,
           totalScore: newUser.totalScore,
           totalStars: newUser.totalStars,
@@ -134,10 +149,15 @@ router.post('/register', async (req, res) => {
     if (existing) {
       return res.status(409).json({ error: 'Username is already taken by another adventurer.' });
     }
+    const existingEmail = await User.findOne({ email: cleanEmail });
+    if (existingEmail) {
+      return res.status(409).json({ error: 'An account with this email already exists.' });
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const user = new User({
       username: cleanUsername,
+      email: cleanEmail,
       password: hashedPassword,
       adventurerTitle: cleanTitle || 'Crystal Seeker',
       relicFragments: 50
@@ -165,6 +185,7 @@ router.post('/register', async (req, res) => {
       user: {
         id: user._id,
         username: user.username,
+        email: user.email,
         adventurerTitle: user.adventurerTitle,
         totalScore: user.totalScore,
         totalStars: user.totalStars,
@@ -217,6 +238,7 @@ router.post('/login', loginLimiter, async (req, res) => {
       user: {
         id: user._id,
         username: user.username,
+        email: user.email,
         adventurerTitle: user.adventurerTitle,
         totalScore: user.totalScore || 0,
         totalStars: user.totalStars || 0,
@@ -325,6 +347,7 @@ const profileHandler = async (req, res) => {
       user: {
         id: user._id,
         username: user.username,
+        email: user.email,
         adventurerTitle: user.adventurerTitle,
         totalScore: user.totalScore || 0,
         totalStars: user.totalStars || 0,
